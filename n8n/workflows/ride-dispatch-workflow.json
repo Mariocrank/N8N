@@ -1,0 +1,141 @@
+{
+  "name": "Ride Dispatch Demo",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "ride-dispatch",
+        "httpMethod": "POST",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "WebhookTrigger",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -80,
+        0
+      ],
+      "webhookId": "ride-dispatch"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Extrae el origen y el destino de la solicitud de viaje.\\n\\nResponde unicamente JSON valido.\\nNo agregues explicaciones.\\nNo uses markdown.\\nNo uses bloques ``` .\\n\\nSolicitud: {{$json.body.prompt}}\\n\\nFormato exacto:\\n{\\n  \"origin\": \"texto\",\\n  \"destination\": \"texto\"\\n}",
+        "options": {}
+      },
+      "id": "AIAgent",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "model": "deepseek-v3",
+        "options": {}
+      },
+      "id": "DeepSeekModel",
+      "name": "DeepSeek Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [
+        260,
+        220
+      ],
+      "credentials": {
+        "deepSeekApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "DeepSeek account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.output ?? $json.text ?? $json.response ?? $json.result ?? $json;\n\nlet parsed = raw;\n\nif (typeof raw === 'string') {\n  const jsonMatch = raw.match(/\\{[\\s\\S]*\\}/);\n  if (!jsonMatch) {\n    throw new Error(`La IA no devolvio JSON valido. Respuesta: ${raw}`);\n  }\n  parsed = JSON.parse(jsonMatch[0]);\n}\n\nconst origin = String(parsed.origin ?? '').trim();\nconst destination = String(parsed.destination ?? '').trim();\n\nif (!origin || !destination) {\n  throw new Error(`No se pudo extraer origin y destination. Datos recibidos: ${JSON.stringify($json)}`);\n}\n\nconst drivers = [\n  {\n    name: 'Ana Torres',\n    car: 'Toyota Prius 2021',\n    baseDistanceKm: 1.8,\n    serviceZone: 'aeropuerto de tijuana'\n  },\n  {\n    name: 'Luis Mendoza',\n    car: 'Nissan Versa 2020',\n    baseDistanceKm: 3.4,\n    serviceZone: 'zona rio'\n  },\n  {\n    name: 'Carla Ibarra',\n    car: 'Kia Rio 2022',\n    baseDistanceKm: 2.2,\n    serviceZone: 'otay'\n  },\n  {\n    name: 'Miguel Ruiz',\n    car: 'Hyundai Accent 2019',\n    baseDistanceKm: 4.6,\n    serviceZone: 'centro'\n  }\n];\n\nconst normalizedOrigin = origin.toLowerCase();\n\nconst rankedDrivers = drivers\n  .map((driver) => {\n    const boost = normalizedOrigin.includes(driver.serviceZone) ? -1.1 : 0;\n    const distanceKm = Math.max(0.7, Number((driver.baseDistanceKm + boost).toFixed(1)));\n    const etaMinutes = Math.max(3, Math.round(distanceKm * 3.5));\n\n    return {\n      ...driver,\n      distanceKm,\n      etaMinutes,\n    };\n  })\n  .sort((left, right) => left.distanceKm - right.distanceKm);\n\nconst assigned = rankedDrivers[0];\n\nreturn [{\n  json: {\n    origin,\n    destination,\n    driverName: assigned.name,\n    car: assigned.car,\n    distanceKm: assigned.distanceKm,\n    etaMinutes: assigned.etaMinutes,\n    requestedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "DriverMatcher",
+      "name": "Buscador de Conductores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "id": "WebhookResponse",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.3,
+      "position": [
+        920,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Buscador de Conductores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscador de Conductores": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b0ca9f1c-8ce4-49a6-9cc6-c539d9e58c30",
+  "id": "ride-dispatch-demo",
+  "tags": []
+}
